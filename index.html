@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+ <head> 
+  <title>cat-man</title> 
+  <meta charset="UTF-8" /> 
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" /> 
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.10/dist/full.min.css" rel="stylesheet" type="text/css" /> 
+  <script src="https://cdn.tailwindcss.com?plugins=forms,typography,aspect-ratio,line-clamp,container-queries"></script> 
+ </head> 
+ <body id="_body_" class="flex items-center justify-center min-h-screen bg-base-200"> 
+  <canvas id="gameCanvas" width="800" height="600" class="border-4 border-primary shadow-lg bg-base-100"></canvas> 
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Game constants
+    const GAME_WIDTH = canvas.width;
+    const GAME_HEIGHT = canvas.height;
+    const PLAYER_SPEED = 5;
+
+    // Maze constants
+    const TILE_SIZE = 40; // Each maze cell will be 40x40 pixels
+    const MAZE_ROWS = GAME_HEIGHT / TILE_SIZE; // 600 / 40 = 15 rows
+    const MAZE_COLS = GAME_WIDTH / TILE_SIZE;   // 800 / 40 = 20 columns
+
+    // Example Maze Layout (1 = Wall, 0 = Path)
+    // This maze is 20 columns wide and 15 rows tall, matching canvas dimensions.
+    const MAZE_LAYOUT = [
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,0,1],
+        [1,0,1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1,0,1],
+        [1,0,1,0,1,1,1,0,1,1,1,0,1,1,1,1,0,1,0,1],
+        [1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,1],
+        [1,1,1,1,1,1,0,1,1,0,1,1,1,1,0,1,1,1,0,1],
+        [1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,0,0,0,0,1],
+        [1,0,1,1,0,1,1,1,1,1,1,0,1,1,1,1,1,1,0,1],
+        [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+        [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ];
+
+
+    // Game States (from SRS: Start screen, game-play, game over, win condition)
+    const GameStates = {
+        START: 'start',
+        PLAYING: 'playing',
+        GAME_OVER: 'gameOver',
+        WIN: 'win'
+    };
+    let currentGameState = GameStates.START; // Game starts with the START screen
+
+    // Game state variables
+    let score = 0;
+    let lives = 3; // From SRS: Player starts with 3 lives
+
+    // Player properties
+    const PLAYER_SIZE = 30; // Define player size
+    let player = {
+        // Initial player position, centered in maze cell (1,1) which is a path
+        x: 1 * TILE_SIZE + (TILE_SIZE - PLAYER_SIZE) / 2,
+        y: 1 * TILE_SIZE + (TILE_SIZE - PLAYER_SIZE) / 2,
+        size: PLAYER_SIZE,
+        color: '#FFD700' // Gold color for the cat
+    };
+
+    // Player movement variables
+    let playerDirection = { x: 0, y: 0 }; // Default to no movement
+    const SWIPE_THRESHOLD = 50; // Minimum pixel distance for a swipe to be registered
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    // Function to draw the start screen
+    function drawStartScreen() {
+        ctx.fillStyle = '#1D232A'; // A dark background
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+        ctx.fillStyle = '#E0E0E0'; // Light text color
+        ctx.font = '48px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Cat-Man Game', GAME_WIDTH / 2, GAME_HEIGHT / 2 - 50);
+
+        ctx.font = '24px Arial';
+        ctx.fillText('Click or Tap to Start', GAME_WIDTH / 2, GAME_HEIGHT / 2 + 20); // Updated text
+    }
+
+    // Function to draw the player character
+    function drawPlayer() {
+        ctx.fillStyle = player.color;
+        ctx.fillRect(player.x, player.y, player.size, player.size);
+    }
+
+    // Function to draw the maze walls
+    function drawMaze() {
+        ctx.fillStyle = '#6B7280'; // Wall color (a dark grey from Tailwind CSS palette)
+        for (let row = 0; row < MAZE_ROWS; row++) {
+            for (let col = 0; col < MAZE_COLS; col++) {
+                if (MAZE_LAYOUT[row][col] === 1) { // If it's a wall
+                    ctx.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+    }
+
+    // Placeholder for drawing actual game elements (maze, player, etc.)
+    function drawPlayingScreen() {
+        ctx.fillStyle = '#2A303C'; // Slightly different background for playing state (path color)
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT); // Draw background for paths
+
+        drawMaze(); // Draw the maze walls FIRST
+
+        ctx.fillStyle = '#E0E0E0';
+        ctx.font = '20px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`Score: ${score}`, 10, 10);
+        ctx.fillText(`Lives: ${lives}`, 10, 40);
+        ctx.fillText(`Direction: ${playerDirection.x}, ${playerDirection.y}`, 10, 70); // For debugging swipe
+        
+        drawPlayer(); // Draw the player character
+    }
+
+    // Added: Function to update game logic
+    function updateGame() {
+        // Update player position
+        player.x += playerDirection.x * PLAYER_SPEED;
+        player.y += playerDirection.y * PLAYER_SPEED;
+
+        // Boundary checks for player (basic, will need maze collision later)
+        if (player.x < 0) player.x = 0;
+        if (player.x + player.size > GAME_WIDTH) player.x = GAME_WIDTH - player.size;
+        if (player.y < 0) player.y = 0;
+        if (player.y + player.size > GAME_HEIGHT) player.y = GAME_HEIGHT - player.size;
+    }
+
+    // Game Loop
+    function gameLoop() {
+        // 1. Update game state (logic for player movement, enemy AI, collisions will go here)
+        if (currentGameState === GameStates.PLAYING) {
+            updateGame(); // Call update logic when playing
+        }
+
+        // 2. Clear canvas
+        ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+        // 3. Draw game objects based on current state
+        switch (currentGameState) {
+            case GameStates.START:
+                drawStartScreen();
+                break;
+            case GameStates.PLAYING:
+                drawPlayingScreen();
+                break;
+            case GameStates.GAME_OVER:
+                // drawGameOverScreen();
+                break;
+            case GameStates.WIN:
+                // drawWinScreen();
+                break;
+        }
+
+        // Request next frame
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Event listeners for touch/click input
+    canvas.addEventListener('mousedown', handleInteraction); // For mouse clicks on desktop browsers during development
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: false }); // For actual touch on mobile
+    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+    canvas.addEventListener('touchend', handleTouchEnd);
+
+    // Handles mouse clicks (for desktop development) and initial touch for mobile
+    function handleInteraction(event) {
+        if (currentGameState === GameStates.START) {
+            currentGameState = GameStates.PLAYING;
+            // Reset game state for a new game
+            score = 0;
+            lives = 3;
+            playerDirection = { x: 0, y: 0 }; // Reset direction
+            // Additional setup for starting the actual game (e.g., initialize maze, player position)
+        }
+        event.preventDefault(); // Prevent default browser actions like scrolling/zooming
+    }
+
+    function handleTouchStart(event) {
+        if (currentGameState === GameStates.START) {
+            handleInteraction(event); // Start the game on first touch
+        } else if (currentGameState === GameStates.PLAYING) {
+            touchStartX = event.touches[0].clientX;
+            touchStartY = event.touches[0].clientY;
+        }
+        event.preventDefault(); // Prevent scrolling on touch start
+    }
+
+    function handleTouchMove(event) {
+        // We might not need this for simple swipe detection, but keep it for preventing default scroll.
+        // If we needed to drag or track continuous movement, this would be crucial.
+        event.preventDefault(); // Prevent scrolling on touch move
+    }
+
+    function handleTouchEnd(event) {
+        if (currentGameState === GameStates.PLAYING) {
+            const touchEndX = event.changedTouches[0].clientX;
+            const touchEndY = event.changedTouches[0].clientY;
+
+            const dx = touchEndX - touchStartX;
+            const dy = touchEndY - touchStartY;
+
+            // Determine if it's a horizontal or vertical swipe
+            if (Math.abs(dx) > Math.abs(dy)) {
+                // Horizontal swipe
+                if (Math.abs(dx) > SWIPE_THRESHOLD) {
+                    playerDirection.x = dx > 0 ? 1 : -1; // Right: 1, Left: -1
+                    playerDirection.y = 0;
+                }
+            } else {
+                // Vertical swipe
+                if (Math.abs(dy) > SWIPE_THRESHOLD) {
+                    playerDirection.y = dy > 0 ? 1 : -1; // Down: 1, Up: -1
+                    playerDirection.x = 0;
+                }
+            }
+            // If the swipe was not significant enough, playerDirection remains unchanged
+        }
+    }
+
+    // Start the game loop
+    gameLoop();
+  </script>  
+ </body>
+</html>
